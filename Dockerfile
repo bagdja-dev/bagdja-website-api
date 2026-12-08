@@ -11,13 +11,21 @@
 # CATATAN: `npm install`, BUKAN `npm ci` — supaya build tidak gagal kalau
 # package-lock.json belum 100% sinkron (mis. optional dependency
 # platform-specific yang beda antara mesin dev dan base image Linux ini).
+#
+# KEAMANAN (8 Des 2026): build TIDAK menjalankan script apa pun dari package.json.
+# - `--ignore-scripts`: lifecycle script dependency (preinstall/postinstall) tidak jalan.
+#   Yang punya install script hanya @nestjs/core (pesan donasi), fsevents (khusus macOS)
+#   dan msgpackr-extract (akselerator opsional; msgpackr otomatis pakai versi JS).
+# - `npx nest build`, BUKAN `npm run build`: kalau script "build" di package.json
+#   disusupi (mis. `node init && nest build`, serangan 4 Des), image tetap dibangun
+#   tanpa mengeksekusinya.
 FROM node:22-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
-RUN npm install --include=dev --no-audit --no-fund
+RUN npm install --include=dev --no-audit --no-fund --ignore-scripts
 COPY . .
-RUN npm run build
-RUN npm prune --omit=dev
+RUN npx --no-install nest build
+RUN npm prune --omit=dev --ignore-scripts
 
 # Stage 2: production
 FROM node:22-alpine AS production
