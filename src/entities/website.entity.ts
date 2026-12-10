@@ -72,11 +72,19 @@ export class Website {
   @Column({ type: 'varchar', length: 500, nullable: true })
   tagline: string | null;
 
+  /** Deskripsi usaha (identitas). Dipakai renderer sebagai meta description cadangan untuk SEO. */
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  description: string | null;
+
   @Column({ type: 'varchar', length: 500, nullable: true })
   logo_url: string | null;
 
   @Column({ type: 'varchar', length: 2048, nullable: true })
   login_background_url: string | null;
+
+  /** Ikon situs persegi (favicon & ikon hasil pencarian Google). Kosong = renderer memakai logo yang dijadikan persegi. */
+  @Column({ type: 'varchar', length: 2048, nullable: true })
+  favicon_url: string | null;
 
   @Column({ type: 'varchar', length: 50, nullable: true })
   whatsapp: string | null;

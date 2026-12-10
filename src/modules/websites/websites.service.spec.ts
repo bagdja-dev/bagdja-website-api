@@ -328,8 +328,10 @@ describe('WebsitesService.update identity owner-only', () => {
   it.each([
     ['name', { name: 'Lain' }],
     ['tagline', { tagline: 'Baru' }],
+    ['description', { description: 'Deskripsi baru' }],
     ['logo_url', { logo_url: 'https://cdn/x.png' }],
     ['login_background_url', { login_background_url: 'https://cdn/login.jpg' }],
+    ['favicon_url', { favicon_url: 'https://cdn/icon.png' }],
     ['whatsapp', { whatsapp: '62811' }],
     ['phone', { phone: '0811' }],
     ['email', { email: 'a@b.co' }],
