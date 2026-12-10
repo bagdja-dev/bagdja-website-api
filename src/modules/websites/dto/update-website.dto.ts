@@ -62,6 +62,18 @@ export class UpdateWebsiteDto {
   @MaxLength(500)
   tagline?: string;
 
+  @ApiPropertyOptional({
+    example: 'Barbershop pria di Bandung sejak 2020: potong rambut, cukur, dan perawatan janggut. Booking online, buka setiap hari.',
+    nullable: true,
+    maxLength: 500,
+    description:
+      'Deskripsi usaha (owner saja). Dipakai sebagai meta description website di hasil pencarian Google bila halaman tidak punya deskripsi SEO sendiri. Ideal 120–160 karakter. Kirim null atau string kosong untuk mengosongkan.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string | null;
+
   @ApiPropertyOptional({ example: 'https://cdn.example.com/logo.png' })
   @IsOptional()
   @IsString()
@@ -73,6 +85,18 @@ export class UpdateWebsiteDto {
   @IsUrl({ protocols: ['https'], require_protocol: true })
   @MaxLength(2048)
   login_background_url?: string | null;
+
+  @ApiPropertyOptional({
+    example: 'https://cdn.example.com/favicon-192.png',
+    nullable: true,
+    maxLength: 2048,
+    description:
+      'Ikon situs persegi (owner saja): favicon browser dan ikon di hasil pencarian Google. Gambar HTTPS rasio 1:1, disarankan 192×192 px atau lebih (kelipatan 48 px). Kirim null untuk memakai logo yang otomatis dijadikan persegi.',
+  })
+  @IsOptional()
+  @IsUrl({ protocols: ['https'], require_protocol: true })
+  @MaxLength(2048)
+  favicon_url?: string | null;
 
   @ApiPropertyOptional({ example: '6281234567890' })
   @IsOptional()
