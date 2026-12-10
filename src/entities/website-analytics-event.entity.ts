@@ -26,6 +26,18 @@ export class WebsiteAnalyticsEvent {
   @Column({ type: 'varchar', length: 100, nullable: true })
   label: string | null;
 
+  /** Dari browser yang ditandai "perangkat tim" di Studio. */
+  @Column({ type: 'boolean', default: false })
+  is_internal_device: boolean;
+
+  /** HMAC jaringan pengunjung (lihat analytics/client-network.ts). IP mentah tidak disimpan. */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  network_hash: string | null;
+
+  /** IP tersamar untuk ditampilkan, mis. `103.21.xxx.xxx`. */
+  @Column({ type: 'varchar', length: 45, nullable: true })
+  ip_masked: string | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   created_at: Date;
 }

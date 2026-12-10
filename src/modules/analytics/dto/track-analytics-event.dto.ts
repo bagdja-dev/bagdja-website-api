@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, Matches, MaxLength } from 'class-validator';
 
 export class TrackAnalyticsEventDto {
   @ApiProperty({ enum: ['page_view', 'cta_click'] })
@@ -29,4 +29,9 @@ export class TrackAnalyticsEventDto {
   @MaxLength(100)
   @Matches(/^[\p{L}\p{N} ._+-]*$/u)
   label?: string;
+
+  @ApiPropertyOptional({ description: 'true bila browser ini ditandai "perangkat tim" di Studio (trafik internal).' })
+  @IsOptional()
+  @IsBoolean()
+  internal?: boolean;
 }
