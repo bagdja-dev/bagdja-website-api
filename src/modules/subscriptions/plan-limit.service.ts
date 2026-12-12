@@ -8,15 +8,38 @@ export interface EffectivePlanLimits {
   maxProductsPerWebsite: number;
   maxStaffPerWebsite: number;
   customDomainAllowed: boolean;
+  /** Asisten AI (knowledge-service Fase 2.5, D20): per website. */
+  aiAssistantAllowed: boolean;
+  maxKnowledgeDocuments: number;
+  maxKnowledgeStorageMb: number;
+  maxAiAsksPerDay: number;
+  aiRateLimitPerMinute: number;
 }
 
-const FREE_PLAN_LIMITS: EffectivePlanLimits = {
+export const FREE_PLAN_LIMITS: EffectivePlanLimits = {
   maxWebsites: 1,
   maxPagesPerWebsite: 5,
   maxProductsPerWebsite: 10,
   maxStaffPerWebsite: 1,
   customDomainAllowed: false,
+  // D20: paket free boleh mencoba dengan batas kecil; paket berbayar mengisi angka di metadata plan.
+  aiAssistantAllowed: true,
+  maxKnowledgeDocuments: 10,
+  maxKnowledgeStorageMb: 20,
+  maxAiAsksPerDay: 30,
+  aiRateLimitPerMinute: 10,
 };
+
+/** Angka positif dari metadata plan, atau fallback. */
+function metaNumber(meta: Record<string, unknown>, key: string, fallback: number): number {
+  const value = meta[key];
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+function metaBoolean(meta: Record<string, unknown>, key: string, fallback: boolean): boolean {
+  const value = meta[key];
+  return typeof value === 'boolean' ? value : fallback;
+}
 
 @Injectable()
 export class PlanLimitService {
@@ -86,6 +109,11 @@ export class PlanLimitService {
                 : typeof meta.customDomain === 'boolean'
                   ? meta.customDomain
                   : FREE_PLAN_LIMITS.customDomainAllowed,
+            aiAssistantAllowed: metaBoolean(meta, 'aiAssistantAllowed', FREE_PLAN_LIMITS.aiAssistantAllowed),
+            maxKnowledgeDocuments: metaNumber(meta, 'maxKnowledgeDocuments', FREE_PLAN_LIMITS.maxKnowledgeDocuments),
+            maxKnowledgeStorageMb: metaNumber(meta, 'maxKnowledgeStorageMb', FREE_PLAN_LIMITS.maxKnowledgeStorageMb),
+            maxAiAsksPerDay: metaNumber(meta, 'maxAiAsksPerDay', FREE_PLAN_LIMITS.maxAiAsksPerDay),
+            aiRateLimitPerMinute: metaNumber(meta, 'aiRateLimitPerMinute', FREE_PLAN_LIMITS.aiRateLimitPerMinute),
           };
         }
       } catch {

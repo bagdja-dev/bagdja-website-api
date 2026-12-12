@@ -24,6 +24,8 @@ import {
   WebsiteEventProductOption,
   WebsiteTemplateVersion,
 } from '../../entities';
+import { AiAssistantService } from '../ai-assistant/ai-assistant.service';
+import type { PublicAiAssistantDto } from '../ai-assistant/dto/ai-assistant-response.dto';
 import { ShippingClientService } from '../shipping/shipping-client.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
@@ -73,6 +75,7 @@ export class PublicService {
     private readonly chatServiceClient: ChatServiceClient,
     @InjectRepository(WebsiteTemplateVersion)
     private readonly templateVersionRepo: Repository<WebsiteTemplateVersion>,
+    private readonly aiAssistantService: AiAssistantService,
   ) {}
 
   async getRealtimeWsToken(): Promise<{ access_token: string; expires_in: number; channels: string[] }> {
@@ -120,14 +123,6 @@ export class PublicService {
       // Payment-service unreachable / error → jangan take down website
       return false;
     }
-  }
-
-  /** Sertakan flag paywall di respons website publik. */
-  private async withPaywallFlag<T extends object>(websiteId: string, data: T): Promise<T & { subscription_inactive: boolean }> {
-    const inactive = await this.isSubscriptionInactive(websiteId);
-    return { ...(data as Record<string, unknown>), subscription_inactive: inactive } as T & {
-      subscription_inactive: boolean;
-    };
   }
 
   /** Dipakai oleh middleware web renderer untuk resolusi custom domain -> slug tenant. */
@@ -182,13 +177,25 @@ export class PublicService {
     } = website;
     void _verificationFilename;
     void _verificationContent;
-    return this.withPaywallFlag(website.id, {
+    const subscriptionInactive = await this.isSubscriptionInactive(website.id);
+    return {
       ...publicWebsite,
       template_trial_active: Boolean(trialSubmissionId),
       // Renderer hanya memakai runtime eksternal lewat field ini (lihat template-runtime-resolution.ts).
       template_runtime: templateRuntime,
       template_runtime_version: templateRuntime?.version ?? null,
-    });
+      subscription_inactive: subscriptionInactive,
+      ai_assistant: await this.publicAiAssistant(website, subscriptionInactive),
+    };
+  }
+
+  /** Widget Asisten AI untuk storefront; null bila tidak tampil. Gangguan apa pun tidak boleh menjatuhkan website. */
+  private async publicAiAssistant(website: Website, subscriptionInactive: boolean): Promise<PublicAiAssistantDto | null> {
+    try {
+      return await this.aiAssistantService.publicWidget(website, subscriptionInactive);
+    } catch {
+      return null;
+    }
   }
 
   async getLoginBrandingBySlug(slug: string) {

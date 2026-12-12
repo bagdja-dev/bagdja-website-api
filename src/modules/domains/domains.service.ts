@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
 
 import { Website } from '../../entities';
+import { AiAssistantService } from '../ai-assistant/ai-assistant.service';
 import { TraefikDynamicConfig } from './dto/traefik-dynamic-config.dto';
 
 /** Hostname DNS valid (huruf kecil, termasuk punycode `xn--`). Hanya nilai yang lolos ini yang boleh masuk ke rule Traefik. */
@@ -34,6 +35,7 @@ export class DomainsService {
     @InjectRepository(Website)
     private readonly websiteRepo: Repository<Website>,
     private readonly config: ConfigService,
+    private readonly aiAssistantService: AiAssistantService,
   ) {}
 
   private async findWebsite(websiteId: string) {
@@ -107,6 +109,8 @@ export class DomainsService {
     // Router Traefik untuk domain ini otomatis muncul di sync cron berikutnya (≤1 menit).
     website.domain_verified_at = new Date();
     await this.websiteRepo.save(website);
+    // Custom domain terverifikasi jadi origin sah widget Asisten AI (best-effort, tidak melempar).
+    await this.aiAssistantService.syncWebsite(website.id);
 
     return { verified: true, domain: website.domain, verified_at: website.domain_verified_at };
   }
@@ -162,6 +166,7 @@ export class DomainsService {
     website.domain_verification_token = null;
     website.domain_verified_at = null;
     await this.websiteRepo.save(website);
+    await this.aiAssistantService.syncWebsite(website.id);
     return { deleted: true };
   }
 }

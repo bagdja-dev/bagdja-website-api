@@ -40,6 +40,8 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { GatheringModule } from './modules/gathering/gathering.module';
 import { WebsitePlatformModule } from './modules/website-platform/website-platform.module';
 import { CompanyProfileModule } from './modules/company-profile/company-profile.module';
+import { AiAssistantModule } from './modules/ai-assistant/ai-assistant.module';
+import { KnowledgeServiceModule } from './common/knowledge-service/knowledge-service.module';
 
 @Module({
   imports: [
@@ -158,6 +160,8 @@ import { CompanyProfileModule } from './modules/company-profile/company-profile.
     WebsitePlatformModule,
     CompanyProfileModule,
     AnalyticsModule,
+    KnowledgeServiceModule,
+    AiAssistantModule,
   ],
 })
 export class AppModule {}

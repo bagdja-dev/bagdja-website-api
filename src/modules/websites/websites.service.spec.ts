@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 
 import { TenantStaff, Website, WebsitePlatformTemplateSubmission, WebsiteTemplate } from '../../entities';
+import { AiAssistantService } from '../ai-assistant/ai-assistant.service';
 import { PlanLimitService } from '../subscriptions/plan-limit.service';
 import { BUILTIN_TEMPLATE_MANIFESTS } from '../templates/template-manifest';
 
@@ -9,6 +10,13 @@ import { profilePresetModules } from './business-profile.registry';
 import { WebsiteBootstrapService } from './website-bootstrap.service';
 import { WebsiteTemplateVersionService } from './website-template-version.service';
 import { WebsitesService } from './websites.service';
+
+/** Sinkron/cleanup Asisten AI selalu best-effort; di sini cukup dicatat pemanggilannya. */
+const aiAssistantMock = () => ({
+  syncWebsite: jest.fn().mockResolvedValue(undefined),
+  snapshotForCleanup: jest.fn().mockResolvedValue(null),
+  cleanupWebsite: jest.fn().mockResolvedValue(undefined),
+});
 
 /** Pin palsu: template package → versi published terbaru `1.2.3`; bawaan → tanpa pin. */
 const versionServiceMock = () => ({
@@ -32,6 +40,7 @@ describe('WebsitesService slug availability', () => {
       {} as WebsiteBootstrapService,
       {} as PlanLimitService,
       versionServiceMock() as unknown as WebsiteTemplateVersionService,
+      aiAssistantMock() as unknown as AiAssistantService,
     );
   });
 
@@ -86,6 +95,7 @@ describe('WebsitesService.create with business profile', () => {
       bootstrap as unknown as WebsiteBootstrapService,
       planLimit as unknown as PlanLimitService,
       versionServiceMock() as unknown as WebsiteTemplateVersionService,
+      aiAssistantMock() as unknown as AiAssistantService,
     );
   });
 
@@ -282,6 +292,7 @@ describe('WebsitesService.update identity owner-only', () => {
   let websiteRepo: { findOne: jest.Mock; save: jest.Mock };
   let templateRepo: { findOne: jest.Mock };
   let versionService: ReturnType<typeof versionServiceMock>;
+  let aiAssistant: ReturnType<typeof aiAssistantMock>;
 
   const current = (): Partial<Website> => ({
     id: 'w1',
@@ -304,6 +315,7 @@ describe('WebsitesService.update identity owner-only', () => {
     };
     templateRepo = { findOne: jest.fn() };
     versionService = versionServiceMock();
+    aiAssistant = aiAssistantMock();
     service = new WebsitesService(
       websiteRepo as unknown as Repository<Website>,
       {} as Repository<TenantStaff>,
@@ -312,6 +324,7 @@ describe('WebsitesService.update identity owner-only', () => {
       {} as WebsiteBootstrapService,
       {} as PlanLimitService,
       versionService as unknown as WebsiteTemplateVersionService,
+      aiAssistant as unknown as AiAssistantService,
     );
   });
 
@@ -345,6 +358,22 @@ describe('WebsitesService.update identity owner-only', () => {
   it('allows admin to change non-identity fields', async () => {
     const saved = await service.update('w1', { is_active: false }, 'admin');
     expect(saved).toMatchObject({ is_active: false });
+  });
+
+  it('syncs the AI assistant widget origins when the domain changes', async () => {
+    await service.update('w1', { domain: 'tokosaya.com' }, 'owner');
+    expect(aiAssistant.syncWebsite).toHaveBeenCalledWith('w1');
+  });
+
+  it('syncs the AI assistant widget origins when the slug changes', async () => {
+    websiteRepo.findOne.mockImplementationOnce(async () => current()).mockImplementationOnce(async () => null);
+    await service.update('w1', { slug: 'toko-baru' }, 'owner');
+    expect(aiAssistant.syncWebsite).toHaveBeenCalledWith('w1');
+  });
+
+  it('does not touch the AI assistant when slug and domain are unchanged', async () => {
+    await service.update('w1', { slug: 'toko', domain: null, is_active: false }, 'owner');
+    expect(aiAssistant.syncWebsite).not.toHaveBeenCalled();
   });
 
   it('does not treat unchanged identity values as a change for admin', async () => {

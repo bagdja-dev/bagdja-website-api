@@ -78,3 +78,9 @@ export {
   type WebsitePlatformTemplateSubmissionStatus,
   type TemplateCheckReport,
 } from './website-platform-template-submission.entity';
+export { WebsiteAiAssistant, type AiAssistantSettings, type AiAssistantPosition } from './website-ai-assistant.entity';
+export {
+  WebsiteAiAssistantSync,
+  AI_KNOWLEDGE_SYNC_MODULES,
+  type AiKnowledgeSyncModule,
+} from './website-ai-assistant-sync.entity';

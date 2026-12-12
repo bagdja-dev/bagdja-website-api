@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, Get, Header, Headers, Param, Query } from '@nestjs/common';
-import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { ApiOkResponse, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 
 import { CompanyProfileService } from '../company-profile/company-profile.service';
 
@@ -94,6 +94,11 @@ export class PublicController {
 
   @Get('sites/:slug')
   @ApiOperation({ summary: 'Get website profile by slug (for web renderer)' })
+  @ApiOkResponse({
+    description:
+      'Profil website publik + `subscription_inactive` (paywall) + `ai_assistant` ' +
+      '(`{ widget_key, script_url }` bila modul Asisten AI aktif & widget dinyalakan, selain itu null).',
+  })
   async getWebsite(@Param('slug') slug: string) {
     return this.publicService.getWebsiteBySlug(slug);
   }

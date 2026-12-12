@@ -44,7 +44,8 @@ export class UploadsService {
   /** Video produk lewat tiket → storage-service (`POST /files`, sama seperti foto). */
   async uploadVideoWithTicket(ticket: string | undefined, file: Express.Multer.File | undefined) {
     const claims = verifyUploadTicket(ticket, this.ticketSecret());
-    if (!claims) throw new UnauthorizedException('Tiket unggah tidak valid atau sudah kedaluwarsa. Coba unggah ulang.');
+    // Tiket bertujuan lain (mis. dokumen Asisten AI) tidak berlaku untuk media.
+    if (!claims || claims.p !== undefined) throw new UnauthorizedException('Tiket unggah tidak valid atau sudah kedaluwarsa. Coba unggah ulang.');
     if (!file) throw new BadRequestException('File video wajib diunggah');
     if (!(VIDEO_UPLOAD_MIME_TYPES as readonly string[]).includes(file.mimetype)) {
       throw new BadRequestException('Video harus MP4, WebM, atau MOV.');
@@ -72,7 +73,7 @@ export class UploadsService {
   /** Arsip ZIP diunggah langsung ke API memakai tiket agar melewati batas body BFF. */
   async uploadArchiveWithTicket(ticket: string | undefined, file: Express.Multer.File | undefined) {
     const claims = verifyUploadTicket(ticket, this.ticketSecret());
-    if (!claims) throw new UnauthorizedException('Tiket unggah tidak valid atau sudah kedaluwarsa. Coba unggah ulang.');
+    if (!claims || claims.p !== undefined) throw new UnauthorizedException('Tiket unggah tidak valid atau sudah kedaluwarsa. Coba unggah ulang.');
     if (!file) throw new BadRequestException('File arsip wajib diunggah');
     if (!file.originalname.toLowerCase().endsWith('.zip') || !this.hasZipSignature(file.buffer)) {
       throw new BadRequestException('File harus berupa arsip ZIP yang valid.');

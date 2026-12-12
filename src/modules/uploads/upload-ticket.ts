@@ -14,6 +14,13 @@ export interface UploadTicketClaims {
   u: string;
   /** kedaluwarsa (detik epoch) */
   e: number;
+  /**
+   * Tujuan tiket. Kosong = unggah media (video/arsip, perilaku lama). `knowledge` = dokumen Asisten AI; endpoint
+   * media menolaknya dan sebaliknya, supaya tiket satu jenis tidak bisa dipakai di endpoint lain.
+   */
+  p?: string;
+  /** Folder tujuan (Asisten AI): sudah dicek berada di bawah folder root website saat tiket dibuat. */
+  f?: number;
 }
 
 function sign(payload: string, secret: string): string {
@@ -40,6 +47,8 @@ export function verifyUploadTicket(ticket: string | undefined, secret: string, n
   try {
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as UploadTicketClaims;
     if (typeof claims.w !== 'string' || typeof claims.u !== 'string' || typeof claims.e !== 'number') return null;
+    if (claims.p !== undefined && typeof claims.p !== 'string') return null;
+    if (claims.f !== undefined && typeof claims.f !== 'number') return null;
     if (claims.e * 1000 < now) return null;
     return claims;
   } catch {

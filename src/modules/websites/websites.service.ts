@@ -9,6 +9,7 @@ import {
   WebsitePlatformTemplateSubmission,
   WebsiteTemplate,
 } from '../../entities';
+import { AiAssistantService } from '../ai-assistant/ai-assistant.service';
 import { PlanLimitService } from '../subscriptions/plan-limit.service';
 import {
   toBootstrapStructure,
@@ -52,6 +53,7 @@ export class WebsitesService {
     private readonly bootstrapService: WebsiteBootstrapService,
     private readonly planLimitService: PlanLimitService,
     private readonly templateVersionService: WebsiteTemplateVersionService,
+    private readonly aiAssistantService: AiAssistantService,
   ) {}
 
   async findWebsitesByUserId(userId: string) {
@@ -224,7 +226,8 @@ export class WebsitesService {
       website.template_id = template.id;
     }
 
-    if (dto.slug && dto.slug !== website.slug) {
+    const slugChanged = Boolean(dto.slug && dto.slug !== website.slug);
+    if (slugChanged) {
       const existing = await this.websiteRepo.findOne({ where: { slug: dto.slug } });
       if (existing) throw new ConflictException(`Slug "${dto.slug}" is already taken`);
     }
@@ -257,6 +260,8 @@ export class WebsitesService {
 
     const saved = await this.websiteRepo.save(website);
     if (templateChanged) await this.seedSampleDataAfterTemplateChange(saved);
+    // Origin widget Asisten AI mengikuti subdomain & custom domain terverifikasi (best-effort, tidak melempar).
+    if (slugChanged || domainChanged) await this.aiAssistantService.syncWebsite(saved.id);
     return saved;
   }
 
@@ -278,7 +283,9 @@ export class WebsitesService {
 
   async remove(websiteId: string) {
     const website = await this.findById(websiteId);
+    const aiAssistant = await this.aiAssistantService.snapshotForCleanup(websiteId);
     await this.websiteRepo.remove(website);
+    await this.aiAssistantService.cleanupWebsite(aiAssistant);
     return { deleted: true };
   }
 

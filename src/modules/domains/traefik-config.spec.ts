@@ -5,6 +5,7 @@ import { validate } from 'class-validator';
 import { Repository } from 'typeorm';
 
 import { Website } from '../../entities';
+import { AiAssistantService } from '../ai-assistant/ai-assistant.service';
 import { UpdateWebsiteDto } from '../websites/dto/update-website.dto';
 import { DomainsService, isValidCustomDomain } from './domains.service';
 import { toTraefikYaml } from './dto/traefik-dynamic-config.dto';
@@ -16,7 +17,7 @@ function configOf(values: Record<string, string>): ConfigService {
 
 function serviceWith(websites: Partial<Website>[], env: Record<string, string>) {
   const repo = { find: jest.fn().mockResolvedValue(websites) } as unknown as Repository<Website>;
-  return { service: new DomainsService(repo, configOf(env)), repo };
+  return { service: new DomainsService(repo, configOf(env), {} as AiAssistantService), repo };
 }
 
 describe('isValidCustomDomain', () => {
