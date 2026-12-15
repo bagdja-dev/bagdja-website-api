@@ -47,7 +47,25 @@ function setup() {
       { courierCode: 'sicepat', serviceName: 'BEST', cost: 15000, etdMinDays: 1, etdMaxDays: 2 },
     ]),
   };
-  const productRepo = { findOne: jest.fn(), find: jest.fn().mockResolvedValue([]) };
+  const qb = {
+    wheres: [] as Array<{ sql: unknown; params?: Record<string, unknown> }>,
+    leftJoinAndSelect: jest.fn().mockReturnThis(),
+    where: jest.fn(function (this: unknown, sql: unknown, params?: Record<string, unknown>) {
+      qb.wheres.push({ sql, params });
+      return qb;
+    }),
+    andWhere: jest.fn(function (this: unknown, sql: unknown, params?: Record<string, unknown>) {
+      qb.wheres.push({ sql, params });
+      return qb;
+    }),
+    orderBy: jest.fn().mockReturnThis(),
+    addOrderBy: jest.fn().mockReturnThis(),
+    setParameter: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
+    getManyAndCount: jest.fn().mockResolvedValue([[product({ category: { label: 'Minuman' } as never })], 1]),
+  };
+  const params = () => Object.assign({}, ...qb.wheres.map((entry) => entry.params ?? {}));
+  const productRepo = { findOne: jest.fn(), find: jest.fn().mockResolvedValue([]), createQueryBuilder: jest.fn(() => qb) };
   const locationRepo = {
     findOne: jest.fn().mockResolvedValue({ name: 'Toko Pusat', city: 'Bandung', shipping_area_name: 'Coblong, Bandung', active_couriers: ['jne'] }),
     find: jest.fn().mockResolvedValue([]),
@@ -62,7 +80,7 @@ function setup() {
     productLocationRepo as unknown as Repository<WebsiteProductLocation>,
     eventOptionRepo as unknown as Repository<WebsiteEventProductOption>,
   );
-  return { service, publicService, shipping, productRepo, locationRepo, eventOptionRepo };
+  return { service, publicService, shipping, productRepo, locationRepo, eventOptionRepo, qb, params };
 }
 
 describe('StoreMcpToolsService', () => {
@@ -75,32 +93,64 @@ describe('StoreMcpToolsService', () => {
     for (const tool of service.definitions()) expect(tool.inputSchema).toMatchObject({ type: 'object' });
   });
 
-  it('searches active top-level products of the website, mapping a category label to its id', async () => {
-    const { service, publicService } = setup();
-    const result = await service.call(WEBSITE, 'search_products', { query: 'kopi', category: 'minuman' });
-    expect(publicService.getProducts).toHaveBeenCalledWith('tokokopi', {
-      page: '1',
-      size: '10',
-      search: 'kopi',
-      filter: { top_level: 'true', category_id: 'c-1' },
-    });
-    expect(result).toEqual({
-      items: [expect.objectContaining({ name: 'Kopi Arabika', category: 'Minuman', summary: 'Kopi enak', price: 50000 })],
+  it('searches active top-level products of this website only, mapping a category label to its id', async () => {
+    const { service, qb, params } = setup();
+    const result = await service.call(WEBSITE, 'search_products', { query: 'Kopi', category: 'minuman' });
+    expect(qb.where).toHaveBeenCalledWith('p.website_id = :websiteId', { websiteId: 'w-1' });
+    expect(qb.andWhere).toHaveBeenCalledWith('p.is_active = true');
+    expect(qb.andWhere).toHaveBeenCalledWith('p.parent_product_id IS NULL');
+    expect(params()).toMatchObject({ categoryId: 'c-1', term0: '%kopi%' });
+    expect(qb.limit).toHaveBeenCalledWith(10);
+    expect(result).toMatchObject({
+      items: [{ name: 'Kopi Arabika', category: 'Minuman', summary: 'Kopi enak', price: 50000, matched_in: ['nama', 'keterangan'] }],
       total: 1,
     });
   });
 
-  it('answers an empty list with a hint for an unknown category, without querying products', async () => {
-    const { service, publicService } = setup();
-    const result = await service.call(WEBSITE, 'search_products', { category: 'Elektronik' });
-    expect(result).toMatchObject({ items: [], total: 0 });
-    expect(publicService.getProducts).not.toHaveBeenCalled();
+  it('requires every keyword, escaping LIKE wildcards from the input', async () => {
+    const { service, params } = setup();
+    await service.call(WEBSITE, 'search_products', { query: 'kaos 50%_off  kaos x' });
+    expect(params()).toEqual(expect.objectContaining({ term0: '%kaos%', term1: '%50\\%\\_off%' }));
+    expect(params()).not.toHaveProperty('term2');
   });
 
-  it('lists services through the same storefront query with type=service', async () => {
-    const { service, publicService } = setup();
+  it('finds a product through its variant and lists the matching variants with their specifications', async () => {
+    const { service, productRepo, qb } = setup();
+    qb.getManyAndCount.mockResolvedValue([[product({ name: 'Kaos Polos', slug: 'kaos-polos', description: null })], 1]);
+    productRepo.find.mockResolvedValue([
+      product({ id: 'v-1', parent_product_id: 'p-1', name: 'Hitam XL', slug: 'kaos-polos-hitam-xl', specifications: { Ukuran: 'XL' } }),
+      product({ id: 'v-2', parent_product_id: 'p-1', name: 'Putih M', slug: 'kaos-polos-putih-m', specifications: { Ukuran: 'M' } }),
+    ]);
+    const result = (await service.call(WEBSITE, 'search_products', { query: 'kaos xl' })) as { items: Array<Record<string, unknown>> };
+    expect(result.items[0]).toMatchObject({
+      name: 'Kaos Polos',
+      variant_count: 2,
+      matched_in: ['nama', 'varian'],
+      matched_variants: [{ name: 'Hitam XL', slug: 'kaos-polos-hitam-xl', specifications: { Ukuran: 'XL' } }],
+    });
+  });
+
+  it('marks matches found in specifications and descriptions', async () => {
+    const { service, qb } = setup();
+    qb.getManyAndCount.mockResolvedValue([
+      [product({ name: 'Biji Kopi', description: '<p>Proses natural</p>', specifications: { Asal: 'Gayo' } })],
+      1,
+    ]);
+    const result = (await service.call(WEBSITE, 'search_products', { query: 'gayo natural' })) as { items: Array<Record<string, unknown>> };
+    expect(result.items[0]).toMatchObject({ matched_in: ['keterangan', 'spesifikasi'], specifications: { Asal: 'Gayo' } });
+  });
+
+  it('answers an empty list with a hint for an unknown category, without querying products', async () => {
+    const { service, qb } = setup();
+    const result = await service.call(WEBSITE, 'search_products', { category: 'Elektronik' });
+    expect(result).toMatchObject({ items: [], total: 0 });
+    expect(qb.getManyAndCount).not.toHaveBeenCalled();
+  });
+
+  it('lists services with type=service', async () => {
+    const { service, params } = setup();
     await service.call(WEBSITE, 'list_services', {});
-    expect(publicService.getProducts).toHaveBeenCalledWith('tokokopi', expect.objectContaining({ filter: { top_level: 'true', type: 'service' } }));
+    expect(params()).toMatchObject({ type: 'service' });
   });
 
   it.each([
@@ -132,7 +182,7 @@ describe('StoreMcpToolsService', () => {
       name: 'Kopi Arabika',
       category: 'Minuman',
       description: 'Kopi enak',
-      variants: [{ name: 'Kopi Arabika 1kg', slug: 'kopi-arabika-1kg', price: 180000 }],
+      variants: [{ name: 'Kopi Arabika 1kg', slug: 'kopi-arabika-1kg', price: 180000, specifications: null }],
       requires_shipping: true,
     });
   });
