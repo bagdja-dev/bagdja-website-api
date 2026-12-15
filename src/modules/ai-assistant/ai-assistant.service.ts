@@ -23,6 +23,7 @@ import type {
   KnowledgeWidgetKeyInput,
 } from '../../common/knowledge-service/knowledge-service.types';
 import { TenantStaff, Website, WebsiteAiAssistant, type AiAssistantSettings } from '../../entities';
+import { storeMcpConfig } from '../ai-store-mcp/store-mcp.config';
 import { FREE_PLAN_LIMITS, PlanLimitService, type EffectivePlanLimits } from '../subscriptions/plan-limit.service';
 import { createUploadTicket, uploadTicketSecret, verifyUploadTicket } from '../uploads/upload-ticket';
 import { effectiveModules } from '../websites/business-profile.registry';
@@ -110,7 +111,7 @@ export class AiAssistantService {
         };
         // Paket owner, env origin tambahan, atau domain bisa berubah tanpa lewat Studio: samakan widget saat Studio
         // membuka halaman ini (self-healing, tanpa event).
-        if (widget && widgetOutOfSync(widget, limits, this.originsFor(website))) {
+        if (widget && widgetOutOfSync(widget, limits, this.originsFor(website), this.storeMcpConnectionIds(limits))) {
           await this.syncWebsite(websiteId);
         }
       } catch (error) {
@@ -494,7 +495,18 @@ export class AiAssistantService {
       },
       isActive: isActive && limits.aiAssistantAllowed,
       showSources: settings.show_sources,
+      ...(this.storeMcpConnectionIds(limits) ? { mcpConnectionIds: this.storeMcpConnectionIds(limits) } : {}),
     };
+  }
+
+  /**
+   * MCP data toko (§6.W): koneksi platform ikut ke widget bila paket mengizinkan Asisten AI. `undefined` = MCP toko
+   * tidak dikonfigurasi, field tidak dikirim (aman untuk knowledge-service sebelum §6.B).
+   */
+  private storeMcpConnectionIds(limits: Pick<EffectivePlanLimits, 'aiAssistantAllowed'>): number[] | undefined {
+    const connectionId = storeMcpConfig(this.config).connectionId;
+    if (!connectionId) return undefined;
+    return limits.aiAssistantAllowed ? [connectionId] : [];
   }
 
   private originsFor(website: Website): string[] {
@@ -563,16 +575,20 @@ export class AiAssistantService {
   }
 }
 
-/** Kuota atau origin widget key berbeda dari yang seharusnya (paket owner + origin website saat ini). */
+/** Kuota, origin, atau koneksi MCP toko widget key berbeda dari yang seharusnya (paket owner + origin website saat ini). */
 export function widgetOutOfSync(
-  widget: Pick<KnowledgeWidgetKey, 'dailyQuota' | 'rateLimitPerMinute' | 'allowedOrigins'>,
+  widget: Pick<KnowledgeWidgetKey, 'dailyQuota' | 'rateLimitPerMinute' | 'allowedOrigins' | 'mcpConnectionIds'>,
   limits: Pick<EffectivePlanLimits, 'maxAiAsksPerDay' | 'aiRateLimitPerMinute'>,
   origins: string[],
+  mcpConnectionIds?: number[],
 ): boolean {
   if (widget.dailyQuota !== limits.maxAiAsksPerDay || widget.rateLimitPerMinute !== limits.aiRateLimitPerMinute) return true;
-  const current = [...widget.allowedOrigins].sort().join(' ');
-  const expected = [...origins].sort().join(' ');
-  return current !== expected;
+  if (mcpConnectionIds && sortedKey(widget.mcpConnectionIds ?? []) !== sortedKey(mcpConnectionIds)) return true;
+  return sortedKey(widget.allowedOrigins) !== sortedKey(origins);
+}
+
+function sortedKey(values: Array<string | number>): string {
+  return values.map(String).sort().join(' ');
 }
 
 /** Pengaturan tersimpan + nilai bawaan (judul = nama website). */

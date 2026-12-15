@@ -126,6 +126,8 @@ export interface KnowledgeWidgetKeyInput {
   metadata?: Record<string, unknown> | null;
   isActive?: boolean;
   showSources?: boolean;
+  /** Koneksi MCP yang boleh dipanggil widget (knowledge-service §6.B). Dikirim hanya bila MCP toko dikonfigurasi. */
+  mcpConnectionIds?: number[];
 }
 
 export interface KnowledgeWidgetKey {
@@ -149,6 +151,8 @@ export interface KnowledgeWidgetKey {
   theme: Required<KnowledgeWidgetTheme>;
   isActive: boolean;
   showSources: boolean;
+  /** Opsional: knowledge-service sebelum §6.B tidak mengirimnya. */
+  mcpConnectionIds?: number[];
   asksToday: number;
   snippet: string;
   createdAt: string;

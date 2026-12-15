@@ -41,6 +41,7 @@ import { GatheringModule } from './modules/gathering/gathering.module';
 import { WebsitePlatformModule } from './modules/website-platform/website-platform.module';
 import { CompanyProfileModule } from './modules/company-profile/company-profile.module';
 import { AiAssistantModule } from './modules/ai-assistant/ai-assistant.module';
+import { StoreMcpModule } from './modules/ai-store-mcp/store-mcp.module';
 import { KnowledgeServiceModule } from './common/knowledge-service/knowledge-service.module';
 
 @Module({
@@ -162,6 +163,7 @@ import { KnowledgeServiceModule } from './common/knowledge-service/knowledge-ser
     AnalyticsModule,
     KnowledgeServiceModule,
     AiAssistantModule,
+    StoreMcpModule,
   ],
 })
 export class AppModule {}

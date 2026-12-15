@@ -59,5 +59,6 @@ import { PublicService } from './public.service';
   ],
   controllers: [PublicController],
   providers: [PublicService, AndroidAssetLinksService],
+  exports: [PublicService],
 })
 export class PublicModule {}

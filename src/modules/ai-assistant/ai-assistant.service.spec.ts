@@ -80,7 +80,9 @@ function notFound(): Error {
   return new NotFoundException('not found');
 }
 
-function setup(options: { row?: WebsiteAiAssistant | null; limits?: Partial<EffectivePlanLimits>; staffRole?: string | null } = {}) {
+function setup(
+  options: { row?: WebsiteAiAssistant | null; limits?: Partial<EffectivePlanLimits>; staffRole?: string | null; env?: Record<string, string> } = {},
+) {
   const row = options.row === undefined ? assistantRow() : options.row;
   const assistantRepo = {
     findOne: jest.fn().mockResolvedValue(row),
@@ -129,7 +131,7 @@ function setup(options: { row?: WebsiteAiAssistant | null; limits?: Partial<Effe
   const planLimits = {
     getEffectivePlanLimits: jest.fn().mockResolvedValue({ ...FREE_PLAN_LIMITS, ...options.limits }),
   };
-  const env: Record<string, string> = { PLATFORM_HOST: 'sites.bagdja.com', UPLOAD_TICKET_SECRET: SECRET };
+  const env: Record<string, string> = { PLATFORM_HOST: 'sites.bagdja.com', UPLOAD_TICKET_SECRET: SECRET, ...options.env };
   const config = { get: (key: string) => env[key] } as unknown as ConfigService;
 
   const service = new AiAssistantService(
@@ -247,6 +249,20 @@ describe('AiAssistantService.enable', () => {
     expect(assistantRepo.save).toHaveBeenLastCalledWith(
       expect.objectContaining({ root_folder_path: '/7/', widget_key_id: 5, widget_public_key: 'bkw_new', is_enabled: true }),
     );
+  });
+
+  it('does not send mcpConnectionIds while the store MCP is not configured', async () => {
+    const { service, knowledge } = setup({ row: null });
+    knowledge.createFolder.mockResolvedValue({ ...folder(7, '/7/'), name: `website-${WEBSITE_ID}` });
+    await service.enable(WEBSITE_ID);
+    expect(knowledge.createWidgetKey.mock.calls[0][0]).not.toHaveProperty('mcpConnectionIds');
+  });
+
+  it('attaches the platform store MCP connection when configured (§6.W)', async () => {
+    const { service, knowledge } = setup({ row: null, env: { AI_STORE_MCP_CONNECTION_ID: '9' } });
+    knowledge.createFolder.mockResolvedValue({ ...folder(7, '/7/'), name: `website-${WEBSITE_ID}` });
+    await service.enable(WEBSITE_ID);
+    expect(knowledge.createWidgetKey).toHaveBeenCalledWith(expect.objectContaining({ mcpConnectionIds: [9] }));
   });
 
   it('reuses an existing root folder after an earlier half-finished attempt (409)', async () => {
@@ -381,6 +397,16 @@ describe('widgetOutOfSync', () => {
 
   it('detects a missing origin (e.g. KNOWLEDGE_WIDGET_EXTRA_ORIGINS added later)', () => {
     expect(widgetOutOfSync(widget, limits, ['https://a.sites.bagdja.com', 'https://b.com', 'http://localhost:5005'])).toBe(true);
+  });
+
+  it('ignores MCP connections when the store MCP is not configured', () => {
+    expect(widgetOutOfSync({ ...widget, mcpConnectionIds: [4] }, limits, widget.allowedOrigins)).toBe(false);
+  });
+
+  it('detects a missing or extra store MCP connection', () => {
+    expect(widgetOutOfSync(widget, limits, widget.allowedOrigins, [9])).toBe(true);
+    expect(widgetOutOfSync({ ...widget, mcpConnectionIds: [9] }, limits, widget.allowedOrigins, [])).toBe(true);
+    expect(widgetOutOfSync({ ...widget, mcpConnectionIds: [9] }, limits, widget.allowedOrigins, [9])).toBe(false);
   });
 
   it('detects a changed plan quota', () => {
