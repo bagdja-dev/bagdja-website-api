@@ -365,13 +365,16 @@ export class AiAssistantService {
   // ─── Ask & usage ─────────────────────────────────────────────────────
 
   async ask(websiteId: string, question: string): Promise<AiAskResponseDto> {
-    const row = await this.requireRow(websiteId);
+    const [row, limits] = await Promise.all([this.requireRow(websiteId), this.ownerLimits(websiteId)]);
+    // Uji Tanya memakai sumber yang sama dengan widget: dokumen + MCP data toko (§6.W) bila paket mengizinkan.
+    const mcpConnectionIds = this.storeMcpConnectionIds(limits);
     const started = Date.now();
     const result = await this.knowledge.ask({
       question,
       folderIds: [row.root_folder_id],
       includeSubfolders: true,
       ...(row.settings?.system_prompt ? { systemPrompt: row.settings.system_prompt } : {}),
+      ...(mcpConnectionIds?.length ? { mcpConnectionIds, context: { externalRef: websiteId } } : {}),
     });
     return {
       answer: result.answer,

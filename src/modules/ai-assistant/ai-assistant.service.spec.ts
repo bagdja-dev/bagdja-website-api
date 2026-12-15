@@ -216,6 +216,30 @@ describe('AiAssistantService scope (D21)', () => {
     expect(knowledge.ask).toHaveBeenCalledWith(expect.objectContaining({ folderIds: [7], includeSubfolders: true }));
   });
 
+  it('asks without live tools while the store MCP is not configured', async () => {
+    const { service, knowledge } = setup();
+    knowledge.ask.mockResolvedValue({ answer: 'ok', sources: [], metrics: { chatModel: 'm' } });
+    await service.ask(WEBSITE_ID, 'Ongkir ke Coblong?');
+    expect(knowledge.ask.mock.calls[0][0]).not.toHaveProperty('mcpConnectionIds');
+    expect(knowledge.ask.mock.calls[0][0]).not.toHaveProperty('context');
+  });
+
+  it('asks with the store MCP scoped to this website when configured (§6.W)', async () => {
+    const { service, knowledge } = setup({ env: { AI_STORE_MCP_CONNECTION_ID: '2' } });
+    knowledge.ask.mockResolvedValue({ answer: 'ok', sources: [], metrics: { chatModel: 'm' } });
+    await service.ask(WEBSITE_ID, 'Ongkir ke Coblong?');
+    expect(knowledge.ask).toHaveBeenCalledWith(
+      expect.objectContaining({ mcpConnectionIds: [2], context: { externalRef: WEBSITE_ID } }),
+    );
+  });
+
+  it('asks without the store MCP when the owner plan excludes the AI assistant', async () => {
+    const { service, knowledge } = setup({ env: { AI_STORE_MCP_CONNECTION_ID: '2' }, limits: { aiAssistantAllowed: false } });
+    knowledge.ask.mockResolvedValue({ answer: 'ok', sources: [], metrics: { chatModel: 'm' } });
+    await service.ask(WEBSITE_ID, 'Ongkir ke Coblong?');
+    expect(knowledge.ask.mock.calls[0][0]).not.toHaveProperty('mcpConnectionIds');
+  });
+
   it('answers 404 when the assistant was never initialized', async () => {
     const { service } = setup({ row: null });
     await expect(service.folderTree(WEBSITE_ID)).rejects.toThrow(NotFoundException);
