@@ -139,7 +139,16 @@ export class KnowledgeServiceClient {
 
   // ─── Ask & usage ─────────────────────────────────────────────────────
 
-  ask(input: { question: string; folderIds: number[]; includeSubfolders: boolean; systemPrompt?: string }): Promise<KnowledgeAskResult> {
+  ask(input: {
+    question: string;
+    folderIds: number[];
+    includeSubfolders: boolean;
+    systemPrompt?: string;
+    /** Koneksi MCP yang boleh dipanggil (knowledge-service §6.B). */
+    mcpConnectionIds?: number[];
+    /** Tenant untuk tool data hidup: diteruskan ke server MCP sebagai klaim `external_ref` (website_id). */
+    context?: { externalRef?: string };
+  }): Promise<KnowledgeAskResult> {
     return this.request('/v1/ask', { method: 'POST', body: JSON.stringify(input) });
   }
 
