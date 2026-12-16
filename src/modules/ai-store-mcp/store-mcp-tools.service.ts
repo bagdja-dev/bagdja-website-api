@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Not, Repository } from 'typeorm';
+import { Brackets, In, IsNull, Not, Repository } from 'typeorm';
 
 import { richTextToPlainText } from '../../common/rich-text';
 import { WebsiteEventProductOption } from '../../entities/website-event-product-option.entity';
@@ -50,12 +50,18 @@ export class StoreMcpToolsService {
         name: 'search_products',
         title: 'Cari produk & layanan',
         description:
-          'Cari produk/layanan yang sedang dijual di toko ini, dengan harga terkini. Pakai untuk pertanyaan "ada X?", ' +
-          '"harga X berapa?", "produk apa saja?". Semua argumen opsional; tanpa argumen = daftar teratas.',
+          'Cari produk/layanan yang sedang dijual di toko ini, dengan harga terkini. Kata kunci dicari di nama, kategori, ' +
+          'deskripsi, keterangan detail, spesifikasi, dan VARIAN (nama/spesifikasi varian, mis. ukuran, warna, berat). ' +
+          'Pakai untuk "ada X?", "harga X berapa?", "produk yang ukuran XL?", "produk apa saja?". Varian yang cocok ' +
+          'ditampilkan di matched_variants. Semua argumen opsional; tanpa argumen = daftar teratas.',
         inputSchema: {
           type: 'object',
           properties: {
-            query: { type: 'string', maxLength: 100, description: 'Kata kunci nama produk, mis. "kopi arabika"' },
+            query: {
+              type: 'string',
+              maxLength: 100,
+              description: 'Kata kunci; semua kata harus cocok di produk atau variannya, mis. "kopi arabika 1kg", "kaos hitam XL"',
+            },
             type: { type: 'string', enum: PRODUCT_TYPES, description: 'Jenis: product, service (jasa), package, digital, gathering (acara)' },
             category: { type: 'string', maxLength: 100, description: 'Nama kategori persis seperti di list_categories' },
             limit: { type: 'integer', minimum: 1, maximum: MAX_LIST, default: 10 },
@@ -70,7 +76,7 @@ export class StoreMcpToolsService {
         inputSchema: {
           type: 'object',
           properties: {
-            query: { type: 'string', maxLength: 100, description: 'Kata kunci nama layanan (opsional)' },
+            query: { type: 'string', maxLength: 100, description: 'Kata kunci layanan, dicari juga di deskripsi & spesifikasi (opsional)' },
             limit: { type: 'integer', minimum: 1, maximum: MAX_LIST, default: 10 },
           },
           additionalProperties: false,
@@ -173,8 +179,15 @@ export class StoreMcpToolsService {
     website: Website,
     input: { query?: string; type?: string; category?: string; limit: number },
   ) {
-    const filter: Record<string, string> = { top_level: 'true' };
-    if (input.type) filter.type = input.type;
+    const qb = this.productRepo
+      .createQueryBuilder('p')
+      .leftJoinAndSelect('p.category', 'category')
+      .leftJoinAndSelect('p.uom', 'uom')
+      .where('p.website_id = :websiteId', { websiteId: website.id })
+      .andWhere('p.is_active = true')
+      // Varian tampil lewat induknya (matched_variants), sama seperti storefront.
+      .andWhere('p.parent_product_id IS NULL');
+    if (input.type) qb.andWhere('p.type = :type', { type: input.type });
     if (input.category) {
       const categories = await this.publicService.getCategories(website.slug);
       const wanted = input.category.toLowerCase();
@@ -183,19 +196,70 @@ export class StoreMcpToolsService {
       if (!match) {
         return { items: [], total: 0, note: `Kategori "${input.category}" tidak ada. Lihat list_categories.` };
       }
-      filter.category_id = match.id;
+      qb.andWhere('p.category_id = :categoryId', { categoryId: match.id });
     }
-    const result = await this.publicService.getProducts(website.slug, {
-      page: '1',
-      size: String(input.limit),
-      ...(input.query ? { search: input.query } : {}),
-      filter,
+
+    const terms = searchTerms(input.query);
+    terms.forEach((term, index) => {
+      const key = `term${index}`;
+      // Setiap kata wajib cocok di induk ATAU di salah satu varian aktifnya.
+      qb.andWhere(
+        new Brackets((where) => {
+          where
+            .where(`p.name ILIKE :${key}`)
+            .orWhere(`p.description ILIKE :${key}`)
+            .orWhere(`p.detail ILIKE :${key}`)
+            .orWhere(`CAST(p.specifications AS text) ILIKE :${key}`)
+            .orWhere(`category.label ILIKE :${key}`)
+            .orWhere(
+              `EXISTS (SELECT 1 FROM website_products v WHERE v.parent_product_id = p.id AND v.website_id = p.website_id ` +
+                `AND v.is_active = true AND (v.name ILIKE :${key} OR v.description ILIKE :${key} OR v.detail ILIKE :${key} ` +
+                `OR CAST(v.specifications AS text) ILIKE :${key}))`,
+            );
+        }),
+        { [key]: likePattern(term) },
+      );
     });
+    if (terms.length) {
+      // Nama induk yang memuat kata pertama lebih dulu.
+      qb.orderBy(`CASE WHEN p.name ILIKE :firstTerm THEN 0 ELSE 1 END`, 'ASC').setParameter('firstTerm', likePattern(terms[0]));
+      qb.addOrderBy('p.sort_order', 'ASC');
+    } else {
+      qb.orderBy('p.sort_order', 'ASC');
+    }
+    // limit (bukan take): join category/uom many-to-one, jadi tanpa subquery DISTINCT yang bentrok dengan ORDER BY CASE.
+    qb.addOrderBy('p.name', 'ASC').limit(input.limit);
+
+    const [products, total] = await qb.getManyAndCount();
+    const variants = products.length
+      ? await this.productRepo.find({
+          where: { website_id: website.id, parent_product_id: In(products.map((product) => product.id)), is_active: true },
+          order: { sort_order: 'ASC', name: 'ASC' },
+        })
+      : [];
+
     return {
-      items: result.data.map((product) =>
-        compactProduct(product as unknown as WebsiteProduct & { category: string | null }),
-      ),
-      total: result.meta?.totalItems ?? result.data.length,
+      items: products.map((product) => {
+        const own = variants.filter((variant) => variant.parent_product_id === product.id);
+        const parentText = productText(product);
+        // Varian cocok bila semua kata ada di teks induk + varian, dan minimal satu kata dari varian itu sendiri
+        // (varian sering hanya bernama "1kg"/"XL" sementara "kopi" ada di induk).
+        const matched = terms.length
+          ? own.filter((variant) => {
+              const text = productText(variant);
+              return terms.some((term) => text.includes(term)) && terms.every((term) => text.includes(term) || parentText.includes(term));
+            })
+          : [];
+        return {
+          ...compactProduct({ ...product, category: product.category?.label ?? null } as WebsiteProduct & { category: string | null }),
+          specifications: nonEmpty(product.specifications),
+          variant_count: own.length,
+          matched_in: terms.length ? matchedIn(product, matched, terms) : undefined,
+          matched_variants: matched.slice(0, 10).map(variantSummary),
+        };
+      }),
+      total,
+      ...(total > products.length ? { note: `Menampilkan ${products.length} dari ${total}; persempit kata kunci.` } : {}),
     };
   }
 
@@ -238,9 +302,9 @@ export class StoreMcpToolsService {
       unit: product.uom?.label ?? null,
       description: clip(richTextToPlainText(description), DETAIL_CHARS),
       detail: clip(richTextToPlainText(detail), DETAIL_CHARS) || null,
-      specifications: product.specifications && Object.keys(product.specifications).length ? product.specifications : null,
+      specifications: nonEmpty(product.specifications),
       price_estimates: product.estimation?.length ? product.estimation : null,
-      variants: variants.map((variant) => ({ name: variant.name, slug: variant.slug, price: variant.price })),
+      variants: variants.map(variantSummary),
       available_at: locations.map((location) => ({ name: location.name, city: location.city })),
       requires_shipping: product.requires_shipping !== false,
     };
@@ -418,4 +482,55 @@ function optionalEnum(value: unknown, field: string, allowed: string[]): string 
   const text = optionalText(value, field, 50);
   if (text && !allowed.includes(text)) throw new StoreToolError(`${field} harus salah satu dari: ${allowed.join(', ')}`);
   return text;
+}
+
+const MAX_SEARCH_TERMS = 6;
+
+/** Kata kunci → kata kecil unik (maks 6), tanpa kata 1 huruf. */
+function searchTerms(query: string | undefined): string[] {
+  if (!query) return [];
+  const words = query.toLowerCase().split(/[\s,;/]+/).map((word) => word.trim()).filter((word) => word.length > 1);
+  return [...new Set(words)].slice(0, MAX_SEARCH_TERMS);
+}
+
+/** Pola ILIKE dengan wildcard dari input di-escape (`%`, `_`, `\`). */
+function likePattern(term: string): string {
+  return `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/** Teks produk/varian (huruf kecil) untuk menandai kecocokan di hasil. */
+function productText(product: Pick<WebsiteProduct, 'name' | 'description' | 'detail' | 'specifications'>): string {
+  return [
+    product.name,
+    richTextToPlainText(product.description),
+    richTextToPlainText(product.detail),
+    ...Object.entries(product.specifications ?? {}).flat(),
+  ]
+    .join(' ')
+    .toLowerCase();
+}
+
+function matchedIn(product: WebsiteProduct, matchedVariants: WebsiteProduct[], terms: string[]): string[] {
+  const has = (text: string | null | undefined) => Boolean(text) && terms.some((term) => text!.toLowerCase().includes(term));
+  const places: string[] = [];
+  if (has(product.name)) places.push('nama');
+  if (has(product.category?.label)) places.push('kategori');
+  if (has(richTextToPlainText(product.description)) || has(richTextToPlainText(product.detail))) places.push('keterangan');
+  if (has(Object.entries(product.specifications ?? {}).flat().join(' '))) places.push('spesifikasi');
+  if (matchedVariants.length) places.push('varian');
+  return places;
+}
+
+function variantSummary(variant: WebsiteProduct) {
+  return {
+    name: variant.name,
+    slug: variant.slug,
+    price: variant.price,
+    specifications: nonEmpty(variant.specifications),
+    summary: clip(richTextToPlainText(variant.description), SUMMARY_CHARS) || null,
+  };
+}
+
+function nonEmpty(specifications: Record<string, string> | null | undefined): Record<string, string> | null {
+  return specifications && Object.keys(specifications).length ? specifications : null;
 }
